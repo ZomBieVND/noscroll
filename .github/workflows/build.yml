@@ -1,1 +1,34 @@
+name: Build tweak
+on:
+  push:
+  workflow_dispatch:
 
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install tools
+        run: |
+          brew install ldid make
+          echo "$(brew --prefix make)/libexec/gnubin" >> $GITHUB_PATH
+
+      - name: Install Theos
+        run: |
+          git clone --recursive https://github.com/theos/theos.git "$HOME/theos"
+          echo "THEOS=$HOME/theos" >> $GITHUB_ENV
+
+      - name: Build
+        run: make package FINALPACKAGE=1
+
+      - name: Collect output
+        run: |
+          mkdir -p out
+          cp .theos/obj/NoAutoScroll.dylib out/
+          cp packages/*.deb out/ || true
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NoAutoScroll
+          path: out/
