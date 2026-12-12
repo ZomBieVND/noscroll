@@ -1,14 +1,16 @@
 #import <UIKit/UIKit.h>
 
-// Bước 1: LOG_CLASSES = 1 -> app hiện nút "LOG" nổi. Để tin nhắn chạy trong chat,
-//         bấm nút LOG -> Copy -> dán đi (Ghi chú, tin nhắn...) để xem class nào là khung chat.
-// Bước 2: điền tên class vào CHAT_CLASS, đổi LOG_CLASSES = 0, build lại để chặn tự kéo xuống.
-#define LOG_CLASSES 1
-#define CHAT_CLASS @"TEN_CLASS_CHAT"
+// LOG_CLASSES = 1 : nút LOG để dò class (dùng lúc cần tìm lại class).
+// LOG_CLASSES = 0 : nút nhỏ "AS ON/OFF" để bật/tắt chặn tự kéo xuống ngay trong app.
+#define LOG_CLASSES 0
+#define CHAT_CLASS @"DCDTableView"
+
+static BOOL gBlockEnabled = YES;
+static UIWindow *gWindow;
+static UIButton *gButton;
 
 #if LOG_CLASSES
 static NSMutableDictionary<NSString *, NSMutableDictionary *> *gStats;
-static UIWindow *gWindow;
 
 static NSString *report(NSUInteger limit) {
     if (!gStats.count) {
@@ -34,7 +36,6 @@ static BOOL shouldBlock(UIScrollView *sv) {
     NSString *name = NSStringFromClass([sv class]);
 
 #if LOG_CLASSES
-    // Chỉ ghi các scroll view lớn (bỏ qua ô nhập, nút nhỏ...)
     if (sv.bounds.size.height > 200) {
         if (!gStats) gStats = [NSMutableDictionary new];
         NSMutableDictionary *e = gStats[name];
@@ -55,7 +56,7 @@ static BOOL shouldBlock(UIScrollView *sv) {
     }
 #endif
 
-    return [name isEqualToString:CHAT_CLASS];
+    return gBlockEnabled && [name isEqualToString:CHAT_CLASS];
 }
 
 %hook UIScrollView
@@ -72,9 +73,7 @@ static BOOL shouldBlock(UIScrollView *sv) {
 
 %end
 
-#if LOG_CLASSES
-
-// Cửa sổ nổi, chỉ nhận chạm ở nút LOG, còn lại cho xuyên xuống Discord
+// Cửa sổ nổi, chỉ nhận chạm ở nút, còn lại cho xuyên xuống Discord
 @interface NASWindow : UIWindow
 @end
 @implementation NASWindow
@@ -88,6 +87,15 @@ static BOOL shouldBlock(UIScrollView *sv) {
 @end
 @implementation NASHelper
 
++ (void)refreshButton {
+#if !LOG_CLASSES
+    [gButton setTitle:(gBlockEnabled ? @"AS ON" : @"AS OFF") forState:UIControlStateNormal];
+    gButton.backgroundColor = gBlockEnabled
+        ? [UIColor colorWithRed:0.1 green:0.6 blue:0.2 alpha:0.9]
+        : [UIColor colorWithRed:0.5 green:0.5 blue:0.5 alpha:0.9];
+#endif
+}
+
 + (void)pan:(UIPanGestureRecognizer *)g {
     UIView *v = g.view;
     CGPoint t = [g translationInView:v.superview];
@@ -96,9 +104,9 @@ static BOOL shouldBlock(UIScrollView *sv) {
 }
 
 + (void)tap {
+#if LOG_CLASSES
     UIViewController *vc = gWindow.rootViewController;
     if (vc.presentedViewController) return;
-
     UIAlertController *a = [UIAlertController alertControllerWithTitle:@"NoAutoScroll log"
                                                                message:report(6)
                                                         preferredStyle:UIAlertControllerStyleAlert];
@@ -110,6 +118,10 @@ static BOOL shouldBlock(UIScrollView *sv) {
     }]];
     [a addAction:[UIAlertAction actionWithTitle:@"Close" style:UIAlertActionStyleCancel handler:nil]];
     [vc presentViewController:a animated:YES completion:nil];
+#else
+    gBlockEnabled = !gBlockEnabled;
+    [self refreshButton];
+#endif
 }
 
 @end
@@ -142,17 +154,22 @@ static void setupOverlay(int tries) {
     w.rootViewController = vc;
 
     UIButton *b = [UIButton buttonWithType:UIButtonTypeSystem];
-    b.frame = CGRectMake(12, 120, 56, 32);
-    b.backgroundColor = [UIColor colorWithRed:0.9 green:0.2 blue:0.2 alpha:0.9];
+    b.frame = CGRectMake(12, 120, 64, 30);
     b.layer.cornerRadius = 8;
-    [b setTitle:@"LOG" forState:UIControlStateNormal];
+    b.titleLabel.font = [UIFont boldSystemFontOfSize:12];
     [b setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
+#if LOG_CLASSES
+    b.backgroundColor = [UIColor colorWithRed:0.9 green:0.2 blue:0.2 alpha:0.9];
+    [b setTitle:@"LOG" forState:UIControlStateNormal];
+#endif
     [b addTarget:[NASHelper class] action:@selector(tap) forControlEvents:UIControlEventTouchUpInside];
     [b addGestureRecognizer:[[UIPanGestureRecognizer alloc] initWithTarget:[NASHelper class] action:@selector(pan:)]];
     [vc.view addSubview:b];
 
     w.hidden = NO;
     gWindow = w;
+    gButton = b;
+    [NASHelper refreshButton];
 }
 
 %ctor {
@@ -163,5 +180,3 @@ static void setupOverlay(int tries) {
         setupOverlay(10);
     }];
 }
-
-#endif
